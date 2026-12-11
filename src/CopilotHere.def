@@ -1,0 +1,4 @@
+LIBRARY CopilotHere
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE

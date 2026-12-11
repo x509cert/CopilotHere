@@ -1,0 +1,10 @@
+/bin/
+/obj/
+/out/
+/.vs/
+*.pfx
+*.p12
+*.cer
+*.key
+.env
+.env.*
