@@ -10,7 +10,9 @@ if not exist bin mkdir bin
 if not exist obj mkdir obj
 
 set CFLAGS=/nologo /W4 /O2 /MT /GS /sdl /guard:cf /Qspectre- /DUNICODE /D_UNICODE
-set LFLAGS=/DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /CETCOMPAT /guard:cf
+set LFLAGS=/DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /guard:cf
+if /I "%VSCMD_ARG_TGT_ARCH%"=="x64" set LFLAGS=%LFLAGS% /CETCOMPAT
+if /I "%VSCMD_ARG_TGT_ARCH%"=="x86" set LFLAGS=%LFLAGS% /CETCOMPAT
 set LIBS=ole32.lib shell32.lib shlwapi.lib advapi32.lib user32.lib userenv.lib uuid.lib
 
 rc /nologo /fo obj\res.res src\res.rc || goto :err

@@ -25,8 +25,35 @@ function Find-SdkTool([string]$name) {
         Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 
+function Get-BinaryArchitecture([string]$path) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Invalid executable: $path" }
+        $reader.BaseStream.Position = 0x3C
+        $peOffset = $reader.ReadUInt32()
+        $reader.BaseStream.Position = $peOffset
+        if ($reader.ReadUInt32() -ne 0x00004550) { throw "Invalid PE signature: $path" }
+        switch ($reader.ReadUInt16()) {
+            0x014C { 'x86' }
+            0x8664 { 'x64' }
+            0xAA64 { 'arm64' }
+            default { throw "Unsupported executable architecture: $path" }
+        }
+    }
+    finally {
+        $reader.Dispose()
+    }
+}
+
+$architecture = $null
 foreach ($f in 'CopilotHere.dll','CopilotHere.exe') {
-    if (-not (Test-Path (Join-Path $bin $f))) { throw "bin\$f missing - run build.cmd first." }
+    $path = Join-Path $bin $f
+    if (-not (Test-Path $path)) { throw "bin\$f missing - run build.cmd first." }
+    $binaryArchitecture = Get-BinaryArchitecture $path
+    if ($architecture -and $architecture -ne $binaryArchitecture) {
+        throw 'DLL and EXE architectures differ - rebuild both with build.cmd.'
+    }
+    $architecture = $binaryArchitecture
 }
 $makeappx = Find-SdkTool 'makeappx.exe'
 $signtool = Find-SdkTool 'signtool.exe'
@@ -77,7 +104,7 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force (Join-Path $stage 'Assets') | Out-Null
 Copy-Item (Join-Path $root 'package\Assets\*') (Join-Path $stage 'Assets')
 Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $stage
-$manifest = (Get-Content (Join-Path $root 'package\AppxManifest.xml') -Raw).Replace('__PUBLISHER__', [Security.SecurityElement]::Escape($Publisher))
+$manifest = (Get-Content (Join-Path $root 'package\AppxManifest.xml') -Raw).Replace('__PUBLISHER__', [Security.SecurityElement]::Escape($Publisher)).Replace('__ARCHITECTURE__', $architecture)
 [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $manifest, (New-Object Text.UTF8Encoding $false))
 
 $msix = Join-Path $out 'CopilotHere.msix'

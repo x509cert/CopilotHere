@@ -12,7 +12,7 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
 
-  <Identity Name="CopilotHere" Publisher="__PUBLISHER__" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="CopilotHere" Publisher="__PUBLISHER__" Version="1.0.0.0" ProcessorArchitecture="__ARCHITECTURE__" />
 
   <Properties>
     <DisplayName>Open in GitHub Copilot</DisplayName>
