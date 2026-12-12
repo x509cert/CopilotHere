@@ -19,7 +19,8 @@ if ($RemoveCert) {
     $certs = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq $Publisher
     foreach ($c in $certs) {
         $cmd = "Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Thumbprint -eq '$($c.Thumbprint)' | Remove-Item"
-        Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile','-Command',$cmd
+        $powerShell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+        Start-Process -FilePath $powerShell -Verb RunAs -Wait -ArgumentList '-NoProfile','-Command',$cmd
         Remove-Item $c.PSPath
     }
 }

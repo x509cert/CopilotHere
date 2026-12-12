@@ -14,6 +14,7 @@
 #define CONST_VTABLE    /* lpVtbl is const -> vtables live in .rdata */
 
 #include <windows.h>
+#include <sal.h>
 #include <ole2.h>
 #include <shobjidl.h>
 #include <shlobj.h>
@@ -24,5 +25,6 @@
 #define IDI_APP   101   /* keep in sync with res.rc */
 
 /* launch.c */
-HRESULT LaunchCopilotInFolder(PCWSTR folder);
-void    ReportLaunchError(HRESULT hr);
+_Check_return_
+HRESULT LaunchCopilotInFolder(_In_z_ PCWSTR folder);
+void    ReportLaunchError(_In_ HRESULT hr);

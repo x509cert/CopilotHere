@@ -5,7 +5,9 @@
  */
 #include "common.h"
 
-int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmdLine, int nShow)
+int WINAPI wWinMain(
+    _In_ HINSTANCE hInst, _In_opt_ HINSTANCE hPrev,
+    _In_ PWSTR cmdLine, _In_ int nShow)
 {
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);

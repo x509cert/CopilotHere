@@ -30,7 +30,8 @@ typedef struct CopilotCommand {
 #define FROM_CMD(p) ((CopilotCommand *)(p))
 #define FROM_OWS(p) CONTAINING_RECORD((p), CopilotCommand, ows)
 
-static HRESULT STDMETHODCALLTYPE Cmd_QueryInterface(IExplorerCommand *p, REFIID riid, void **ppv)
+static HRESULT STDMETHODCALLTYPE Cmd_QueryInterface(
+    _In_ IExplorerCommand *p, _In_ REFIID riid, _COM_Outptr_ void **ppv)
 {
     CopilotCommand *self = FROM_CMD(p);
     if (!ppv) return E_POINTER;
@@ -46,12 +47,12 @@ static HRESULT STDMETHODCALLTYPE Cmd_QueryInterface(IExplorerCommand *p, REFIID 
     return S_OK;
 }
 
-static ULONG STDMETHODCALLTYPE Cmd_AddRef(IExplorerCommand *p)
+static ULONG STDMETHODCALLTYPE Cmd_AddRef(_In_ IExplorerCommand *p)
 {
     return (ULONG)InterlockedIncrement(&FROM_CMD(p)->ref);
 }
 
-static ULONG STDMETHODCALLTYPE Cmd_Release(IExplorerCommand *p)
+static ULONG STDMETHODCALLTYPE Cmd_Release(_In_ IExplorerCommand *p)
 {
     CopilotCommand *self = FROM_CMD(p);
     LONG r = InterlockedDecrement(&self->ref);
@@ -63,13 +64,17 @@ static ULONG STDMETHODCALLTYPE Cmd_Release(IExplorerCommand *p)
     return (ULONG)r;
 }
 
-static HRESULT STDMETHODCALLTYPE Cmd_GetTitle(IExplorerCommand *p, IShellItemArray *psia, LPWSTR *ppsz)
+static HRESULT STDMETHODCALLTYPE Cmd_GetTitle(
+    _In_ IExplorerCommand *p, _In_opt_ IShellItemArray *psia,
+    _Outptr_result_z_ _Result_nullonfailure_ LPWSTR *ppsz)
 {
     (void)p; (void)psia;
     return SHStrDupW(APP_TITLE, ppsz);
 }
 
-static HRESULT STDMETHODCALLTYPE Cmd_GetIcon(IExplorerCommand *p, IShellItemArray *psia, LPWSTR *ppsz)
+static HRESULT STDMETHODCALLTYPE Cmd_GetIcon(
+    _In_ IExplorerCommand *p, _In_opt_ IShellItemArray *psia,
+    _Outptr_result_z_ _Result_nullonfailure_ LPWSTR *ppsz)
 {
     WCHAR path[MAX_PATH + 16];
     DWORD n = GetModuleFileNameW(g_hModule, path, MAX_PATH);
@@ -80,14 +85,17 @@ static HRESULT STDMETHODCALLTYPE Cmd_GetIcon(IExplorerCommand *p, IShellItemArra
     return SHStrDupW(path, ppsz);
 }
 
-static HRESULT STDMETHODCALLTYPE Cmd_GetToolTip(IExplorerCommand *p, IShellItemArray *psia, LPWSTR *ppsz)
+static HRESULT STDMETHODCALLTYPE Cmd_GetToolTip(
+    _In_ IExplorerCommand *p, _In_opt_ IShellItemArray *psia,
+    _Outptr_result_z_ _Result_nullonfailure_ LPWSTR *ppsz)
 {
     (void)p; (void)psia;
     *ppsz = NULL;
     return E_NOTIMPL;
 }
 
-static HRESULT STDMETHODCALLTYPE Cmd_GetCanonicalName(IExplorerCommand *p, GUID *pguid)
+static HRESULT STDMETHODCALLTYPE Cmd_GetCanonicalName(
+    _In_ IExplorerCommand *p, _Out_ GUID *pguid)
 {
     (void)p;
     *pguid = CLSID_CopilotHere;
@@ -95,8 +103,9 @@ static HRESULT STDMETHODCALLTYPE Cmd_GetCanonicalName(IExplorerCommand *p, GUID 
 }
 
 /* Visible only for exactly one real file-system folder (not zip, not virtual). */
-static HRESULT STDMETHODCALLTYPE Cmd_GetState(IExplorerCommand *p, IShellItemArray *psia,
-                                              BOOL fOkToBeSlow, EXPCMDSTATE *pState)
+static HRESULT STDMETHODCALLTYPE Cmd_GetState(
+    _In_ IExplorerCommand *p, _In_opt_ IShellItemArray *psia,
+    BOOL fOkToBeSlow, _Out_ EXPCMDSTATE *pState)
 {
     const SFGAOF need = SFGAO_FOLDER | SFGAO_FILESYSTEM;
     (void)p; (void)fOkToBeSlow;
@@ -121,10 +130,14 @@ static HRESULT STDMETHODCALLTYPE Cmd_GetState(IExplorerCommand *p, IShellItemArr
 }
 
 /* Selected folder, or (background click) the folder Explorer is showing. */
-static HRESULT GetTargetFolder(CopilotCommand *self, IShellItemArray *psia, PWSTR *out)
+_Check_return_
+static HRESULT GetTargetFolder(
+    _In_ CopilotCommand *self, _In_opt_ IShellItemArray *psia,
+    _Outptr_result_z_ _Result_nullonfailure_ PWSTR *out)
 {
     HRESULT hr = E_FAIL;
     IShellItem *item = NULL;
+    PWSTR path = NULL;
 
     *out = NULL;
     if (psia) {
@@ -147,13 +160,19 @@ static HRESULT GetTargetFolder(CopilotCommand *self, IShellItemArray *psia, PWST
         if (sb) IShellBrowser_Release(sb);
     }
     if (item) {
-        hr = IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, out);
+        hr = IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path);
         IShellItem_Release(item);
     }
-    return (*out || FAILED(hr)) ? hr : E_FAIL;
+    if (SUCCEEDED(hr) && path) {
+        *out = path;
+        return S_OK;
+    }
+    CoTaskMemFree(path);
+    return FAILED(hr) ? hr : E_FAIL;
 }
 
-static HRESULT STDMETHODCALLTYPE Cmd_Invoke(IExplorerCommand *p, IShellItemArray *psia, IBindCtx *pbc)
+static HRESULT STDMETHODCALLTYPE Cmd_Invoke(
+    _In_ IExplorerCommand *p, _In_opt_ IShellItemArray *psia, _In_opt_ IBindCtx *pbc)
 {
     PWSTR folder = NULL;
     HRESULT hr;
@@ -168,14 +187,16 @@ static HRESULT STDMETHODCALLTYPE Cmd_Invoke(IExplorerCommand *p, IShellItemArray
     return hr;
 }
 
-static HRESULT STDMETHODCALLTYPE Cmd_GetFlags(IExplorerCommand *p, EXPCMDFLAGS *pFlags)
+static HRESULT STDMETHODCALLTYPE Cmd_GetFlags(
+    _In_ IExplorerCommand *p, _Out_ EXPCMDFLAGS *pFlags)
 {
     (void)p;
     *pFlags = ECF_DEFAULT;
     return S_OK;
 }
 
-static HRESULT STDMETHODCALLTYPE Cmd_EnumSubCommands(IExplorerCommand *p, IEnumExplorerCommand **ppEnum)
+static HRESULT STDMETHODCALLTYPE Cmd_EnumSubCommands(
+    _In_ IExplorerCommand *p, _COM_Outptr_ IEnumExplorerCommand **ppEnum)
 {
     (void)p;
     *ppEnum = NULL;
@@ -198,22 +219,24 @@ static const IExplorerCommandVtbl g_cmdVtbl = {
 
 /* IObjectWithSite - delegates IUnknown to the primary interface */
 
-static HRESULT STDMETHODCALLTYPE Ows_QueryInterface(IObjectWithSite *p, REFIID riid, void **ppv)
+static HRESULT STDMETHODCALLTYPE Ows_QueryInterface(
+    _In_ IObjectWithSite *p, _In_ REFIID riid, _COM_Outptr_ void **ppv)
 {
     return Cmd_QueryInterface(&FROM_OWS(p)->cmd, riid, ppv);
 }
 
-static ULONG STDMETHODCALLTYPE Ows_AddRef(IObjectWithSite *p)
+static ULONG STDMETHODCALLTYPE Ows_AddRef(_In_ IObjectWithSite *p)
 {
     return Cmd_AddRef(&FROM_OWS(p)->cmd);
 }
 
-static ULONG STDMETHODCALLTYPE Ows_Release(IObjectWithSite *p)
+static ULONG STDMETHODCALLTYPE Ows_Release(_In_ IObjectWithSite *p)
 {
     return Cmd_Release(&FROM_OWS(p)->cmd);
 }
 
-static HRESULT STDMETHODCALLTYPE Ows_SetSite(IObjectWithSite *p, IUnknown *site)
+static HRESULT STDMETHODCALLTYPE Ows_SetSite(
+    _In_ IObjectWithSite *p, _In_opt_ IUnknown *site)
 {
     CopilotCommand *self = FROM_OWS(p);
     if (site) IUnknown_AddRef(site);
@@ -222,12 +245,17 @@ static HRESULT STDMETHODCALLTYPE Ows_SetSite(IObjectWithSite *p, IUnknown *site)
     return S_OK;
 }
 
-static HRESULT STDMETHODCALLTYPE Ows_GetSite(IObjectWithSite *p, REFIID riid, void **ppv)
+static HRESULT STDMETHODCALLTYPE Ows_GetSite(
+    _In_ IObjectWithSite *p, _In_ REFIID riid, _COM_Outptr_ void **ppv)
 {
     CopilotCommand *self = FROM_OWS(p);
+    HRESULT hr;
     if (!ppv) return E_POINTER;
     *ppv = NULL;
-    return self->site ? IUnknown_QueryInterface(self->site, riid, ppv) : E_FAIL;
+    if (!self->site) return E_FAIL;
+    hr = IUnknown_QueryInterface(self->site, riid, ppv);
+    if (FAILED(hr)) *ppv = NULL;
+    return hr;
 }
 
 static const IObjectWithSiteVtbl g_owsVtbl = {
@@ -242,7 +270,8 @@ static const IObjectWithSiteVtbl g_owsVtbl = {
 /* Class factory (static singleton)                                   */
 /* ------------------------------------------------------------------ */
 
-static HRESULT STDMETHODCALLTYPE CF_QueryInterface(IClassFactory *p, REFIID riid, void **ppv)
+static HRESULT STDMETHODCALLTYPE CF_QueryInterface(
+    _In_ IClassFactory *p, _In_ REFIID riid, _COM_Outptr_ void **ppv)
 {
     if (!ppv) return E_POINTER;
     if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IClassFactory)) {
@@ -254,10 +283,12 @@ static HRESULT STDMETHODCALLTYPE CF_QueryInterface(IClassFactory *p, REFIID riid
     return E_NOINTERFACE;
 }
 
-static ULONG STDMETHODCALLTYPE CF_AddRef(IClassFactory *p)  { (void)p; InterlockedIncrement(&g_cRef); return 2; }
-static ULONG STDMETHODCALLTYPE CF_Release(IClassFactory *p) { (void)p; InterlockedDecrement(&g_cRef); return 1; }
+static ULONG STDMETHODCALLTYPE CF_AddRef(_In_ IClassFactory *p)  { (void)p; InterlockedIncrement(&g_cRef); return 2; }
+static ULONG STDMETHODCALLTYPE CF_Release(_In_ IClassFactory *p) { (void)p; InterlockedDecrement(&g_cRef); return 1; }
 
-static HRESULT STDMETHODCALLTYPE CF_CreateInstance(IClassFactory *p, IUnknown *outer, REFIID riid, void **ppv)
+static HRESULT STDMETHODCALLTYPE CF_CreateInstance(
+    _In_ IClassFactory *p, _In_opt_ IUnknown *outer,
+    _In_ REFIID riid, _COM_Outptr_ void **ppv)
 {
     CopilotCommand *obj;
     HRESULT hr;
@@ -279,7 +310,7 @@ static HRESULT STDMETHODCALLTYPE CF_CreateInstance(IClassFactory *p, IUnknown *o
     return hr;
 }
 
-static HRESULT STDMETHODCALLTYPE CF_LockServer(IClassFactory *p, BOOL lock)
+static HRESULT STDMETHODCALLTYPE CF_LockServer(_In_ IClassFactory *p, BOOL lock)
 {
     (void)p;
     if (lock) InterlockedIncrement(&g_cRef); else InterlockedDecrement(&g_cRef);
@@ -300,13 +331,14 @@ static IClassFactory g_factory = { &g_cfVtbl };
 /* DLL exports                                                        */
 /* ------------------------------------------------------------------ */
 
-BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
+BOOL WINAPI DllMain(_In_ HINSTANCE hinst, _In_ DWORD reason, _In_opt_ LPVOID reserved)
 {
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) g_hModule = hinst;
     return TRUE;
 }
 
+_Use_decl_annotations_
 STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv)
 {
     if (!ppv) return E_POINTER;
@@ -315,6 +347,7 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID *ppv)
     return CF_QueryInterface(&g_factory, riid, ppv);
 }
 
+_Use_decl_annotations_
 STDAPI DllCanUnloadNow(void)
 {
     return g_cRef == 0 ? S_OK : S_FALSE;

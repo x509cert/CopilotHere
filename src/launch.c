@@ -7,7 +7,8 @@
  *
  * The folder path is never handed to the shell as text: it goes to wt.exe as
  * a properly quoted argv element, or to CreateProcess as lpCurrentDirectory.
- * All executables are resolved to absolute paths (no search-path lookup).
+ * Shell and Terminal executables use absolute paths; the configured command
+ * is resolved by the shell.
  *
  * Config (optional), HKCU\Software\CopilotHere:
  *   Command     REG_SZ    command run in the shell   (default "copilot")
@@ -20,25 +21,25 @@
 #define CFG_KEY L"Software\\CopilotHere"
 
 typedef struct {
-    PWSTR  buf;
+    _Field_size_(cap) PWSTR buf;
     size_t cap, len;
     BOOL   overflow;
 } WStr;
 
-static void PutCh(WStr *s, WCHAR c)
+static void PutCh(_Inout_ WStr *s, WCHAR c)
 {
     if (s->len + 1 < s->cap) { s->buf[s->len++] = c; s->buf[s->len] = 0; }
     else s->overflow = TRUE;
 }
 
-static void Put(WStr *s, PCWSTR t)
+static void Put(_Inout_ WStr *s, _In_z_ PCWSTR t)
 {
     while (*t) PutCh(s, *t++);
 }
 
 /* Quote one argument per CommandLineToArgvW rules.
  * escapeSemicolon: wt.exe treats ';' as a command separator; "\;" is literal. */
-static void PutQuoted(WStr *s, PCWSTR arg, BOOL escapeSemicolon)
+static void PutQuoted(_Inout_ WStr *s, _In_z_ PCWSTR arg, BOOL escapeSemicolon)
 {
     PutCh(s, L'"');
     while (*arg) {
@@ -60,7 +61,12 @@ static void PutQuoted(WStr *s, PCWSTR arg, BOOL escapeSemicolon)
     PutCh(s, L'"');
 }
 
-static void ReadConfig(PWSTR cmd, DWORD cchCmd, PWSTR shell, DWORD cchShell, DWORD *useTerminal)
+static void ReadConfig(
+    _Out_writes_z_(cchCmd) PWSTR cmd,
+    _In_range_(8, STRSAFE_MAX_CCH) DWORD cchCmd,
+    _Out_writes_z_(cchShell) PWSTR shell,
+    _In_range_(5, STRSAFE_MAX_CCH) DWORD cchShell,
+    _Out_ DWORD *useTerminal)
 {
     DWORD cb, v = 1, cbv = sizeof v;
 
@@ -81,13 +87,17 @@ static void ReadConfig(PWSTR cmd, DWORD cchCmd, PWSTR shell, DWORD cchShell, DWO
 }
 
 /* Exists as a file (app-execution aliases are reparse-point files). */
-static BOOL FileExists(PCWSTR path)
+_Check_return_
+static BOOL FileExists(_In_z_ PCWSTR path)
 {
     DWORD a = GetFileAttributesW(path);
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-static BOOL KnownFolderFile(REFKNOWNFOLDERID id, PCWSTR rel, PWSTR out, DWORD cch)
+_Check_return_ _Success_(return != FALSE)
+static BOOL KnownFolderFile(
+    _In_ REFKNOWNFOLDERID id, _In_z_ PCWSTR rel,
+    _Out_writes_z_(cch) PWSTR out, _In_range_(1, STRSAFE_MAX_CCH) DWORD cch)
 {
     PWSTR base = NULL;
     HRESULT hr = SHGetKnownFolderPath(id, 0, NULL, &base);
@@ -98,7 +108,10 @@ static BOOL KnownFolderFile(REFKNOWNFOLDERID id, PCWSTR rel, PWSTR out, DWORD cc
     return SUCCEEDED(hr) && FileExists(out);
 }
 
-static BOOL SystemFile(PCWSTR rel, PWSTR out, DWORD cch)
+_Check_return_ _Success_(return != FALSE)
+static BOOL SystemFile(
+    _In_z_ PCWSTR rel, _Out_writes_z_(cch) PWSTR out,
+    _In_range_(1, STRSAFE_MAX_CCH) DWORD cch)
 {
     UINT n = GetSystemDirectoryW(out, cch);
     return n && n < cch &&
@@ -108,29 +121,43 @@ static BOOL SystemFile(PCWSTR rel, PWSTR out, DWORD cch)
 }
 
 /* PowerShell 7: MSI install, then Store / winget msix (app-execution alias). */
-static BOOL FindPwsh(PWSTR out, DWORD cch)
+_Check_return_ _Success_(return != FALSE)
+static BOOL FindPwsh(
+    _Out_writes_z_(cch) PWSTR out, _In_range_(1, STRSAFE_MAX_CCH) DWORD cch)
 {
     return KnownFolderFile(&FOLDERID_ProgramFiles, L"PowerShell\\7\\pwsh.exe", out, cch) ||
            KnownFolderFile(&FOLDERID_LocalAppData, L"Microsoft\\WindowsApps\\pwsh.exe", out, cch);
 }
 
-static BOOL FindWinPS(PWSTR out, DWORD cch)
+_Check_return_ _Success_(return != FALSE)
+static BOOL FindWinPS(
+    _Out_writes_z_(cch) PWSTR out, _In_range_(1, STRSAFE_MAX_CCH) DWORD cch)
 {
     return SystemFile(L"WindowsPowerShell\\v1.0\\powershell.exe", out, cch);
 }
 
+/* Locale-independent comparison for ASCII configuration keywords. */
+_Check_return_
+static BOOL EqualsIgnoreCase(_In_z_ PCWSTR a, _In_z_ PCWSTR b)
+{
+    return CompareStringOrdinal(a, -1, b, -1, TRUE) == CSTR_EQUAL;
+}
+
 /* Resolve the shell exe and the switches that precede the user command. */
-static HRESULT ResolveShell(PCWSTR cfg, PWSTR exe, DWORD cch, PCWSTR *args)
+_Check_return_
+static HRESULT ResolveShell(
+    _In_z_ PCWSTR cfg, _Out_writes_z_(cch) PWSTR exe,
+    _In_range_(1, STRSAFE_MAX_CCH) DWORD cch, _Outptr_result_z_ PCWSTR *args)
 {
     BOOL ok;
     *args = L" -NoLogo -NoExit -Command ";
 
-    if (!lstrcmpiW(cfg, L"cmd")) {
-        *args = L" /k ";
+    if (EqualsIgnoreCase(cfg, L"cmd")) {
+        *args = L" /d /k set \"NoDefaultCurrentDirectoryInExePath=1\" & ";
         ok = SystemFile(L"cmd.exe", exe, cch);
-    } else if (!lstrcmpiW(cfg, L"pwsh")) {
+    } else if (EqualsIgnoreCase(cfg, L"pwsh")) {
         ok = FindPwsh(exe, cch);
-    } else if (!lstrcmpiW(cfg, L"powershell")) {
+    } else if (EqualsIgnoreCase(cfg, L"powershell")) {
         ok = FindWinPS(exe, cch);
     } else {                                    /* auto */
         ok = FindPwsh(exe, cch) || FindWinPS(exe, cch);
@@ -139,11 +166,14 @@ static HRESULT ResolveShell(PCWSTR cfg, PWSTR exe, DWORD cch, PCWSTR *args)
 }
 
 /* wt.exe is an app-execution alias in %LOCALAPPDATA%\Microsoft\WindowsApps */
-static BOOL GetTerminalPath(PWSTR out, DWORD cch)
+_Check_return_ _Success_(return != FALSE)
+static BOOL GetTerminalPath(
+    _Out_writes_z_(cch) PWSTR out, _In_range_(1, STRSAFE_MAX_CCH) DWORD cch)
 {
     return KnownFolderFile(&FOLDERID_LocalAppData, L"Microsoft\\WindowsApps\\wt.exe", out, cch);
 }
 
+_Use_decl_annotations_
 HRESULT LaunchCopilotInFolder(PCWSTR folder)
 {
     WCHAR userCmd[1024], shellCfg[32], shellExe[MAX_PATH], wtExe[MAX_PATH];
@@ -204,6 +234,7 @@ HRESULT LaunchCopilotInFolder(PCWSTR folder)
     return hr;
 }
 
+_Use_decl_annotations_
 void ReportLaunchError(HRESULT hr)
 {
     WCHAR msg[512], text[768];

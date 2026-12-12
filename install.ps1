@@ -80,8 +80,10 @@ if (-not $trusted) {
     $cer = Join-Path $out 'CopilotHere.cer'
     Export-Certificate -Cert $cert -FilePath $cer | Out-Null
     Write-Host 'Trusting certificate in LocalMachine\TrustedPeople (UAC prompt)...'
-    $cmd = "Import-Certificate -FilePath '$cer' -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null"
-    $p = Start-Process powershell.exe -Verb RunAs -Wait -PassThru `
+    $cerForCommand = $cer.Replace("'", "''")
+    $cmd = "Import-Certificate -FilePath '$cerForCommand' -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null"
+    $powerShell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $p = Start-Process -FilePath $powerShell -Verb RunAs -Wait -PassThru `
          -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command',$cmd
     if ($p.ExitCode -ne 0) { throw 'Certificate import failed or was cancelled.' }
 }
